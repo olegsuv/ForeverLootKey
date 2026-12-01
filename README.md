@@ -6,7 +6,7 @@ A small addon for **World of Warcraft: Forever**. Press one key and you loot the
 
 ![The icon and name over a skinnable corpse](media/screenshot-skinning.png)
 
-![Settings window: on/off, interact range, icon size, minimap button](media/screenshot-settings.png)
+![Settings window: on/off, interact range, icon size, room in full bags, opening clams, minimap button](media/screenshot-settings.png)
 
 ## What it does
 
