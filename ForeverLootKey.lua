@@ -188,6 +188,23 @@ local function freeSlots()
     return n
 end
 
+-- what one item is worth: Auctionator's auction price when it has one, else the vendor's
+local function worth(link, vendor)
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    if link and api and api.GetAuctionPriceByItemLink then
+        local ok, ah = pcall(api.GetAuctionPriceByItemLink, "ForeverLootKey", link)
+        if ok and type(ah) == "number" and ah > 0 then return ah end
+    end
+    return vendor or 0
+end
+
+-- Forever Gear would sell it at a vendor: gear you can't use or no better than yours
+local function gearJunk(bag, slot)
+    if not (ForeverGearAPI and ForeverGearAPI.SellReason) then return false end
+    local why = ForeverGearAPI.SellReason(bag, slot)
+    return why == "worse" or why == "unusable"
+end
+
 local function wellFed(bag, slot)
     if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
     local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
@@ -200,9 +217,11 @@ local function wellFed(bag, slot)
 end
 
 -- What could go to make room, cheapest stack first: { bag, slot, link, value, junk, ... }.
--- Junk (thrown on its own when the loot is worth it): gray items and food / drink weaker than
--- the best of its kind you carry (the best food, the best drink and Well Fed food stay).
--- One of each kind only (five gray items show as the cheapest one), so the choice stays short.
+-- The value is the auction price where Auctionator knows one, else the vendor's.
+-- Junk (thrown on its own when the loot is worth it): gray items, gear Forever Gear would sell
+-- (worse than yours or not for you) and food / drink weaker than the best of its kind you carry
+-- (the best food, the best drink and Well Fed food stay).
+-- Every gray stack is a choice of its own; of the rest one of each kind, so the choice stays short.
 -- Quest items and things without a vendor price (hearthstone and such) are never offered.
 local function candidates()
     local list = {}
@@ -222,12 +241,15 @@ local function candidates()
                 if classID ~= QUEST_CLASS and price and price > 0 then
                     local c = { bag = bag, slot = slot, link = info.hyperlink, ilvl = ilvl, itemID = info.itemID,
                                 icon = info.iconFileID, count = info.stackCount, quality = info.quality,
-                                value = price * (info.stackCount or 1) }
+                                value = worth(info.hyperlink, price) * (info.stackCount or 1) }
                     list[#list + 1] = c
                     c.kind = tostring(classID) .. ":" .. tostring(subID)
                     if info.quality == 0 then
                         c.junk = true
-                        c.kind = "gray"
+                        c.kind = "gray:" .. bag .. ":" .. slot
+                    elseif gearJunk(bag, slot) then
+                        c.junk, c.gear = true, true
+                        c.kind = "gear:" .. bag .. ":" .. slot
                     elseif classID == FOOD_CLASS and subID == FOOD_SUBCLASS and ilvl then
                         local spell = C_Item.GetItemSpell(info.itemID)
                         if spell then
@@ -265,9 +287,16 @@ local function candidates()
     end
     local out = {}
     for _, kind in ipairs(order) do out[#out + 1] = pick[kind] end
+    -- gray first, then gear you won't wear, then weaker food / drink, then the rest; cheapest
+    -- first within each
+    local function group(x)
+        if x.quality == 0 then return 0 end
+        if x.gear then return 1 end
+        return x.junk and 2 or 3
+    end
     table.sort(out, function(a, b)
-        if a.value ~= b.value then return a.value < b.value end
-        return a.junk == true and b.junk ~= true
+        if group(a) ~= group(b) then return group(a) < group(b) end
+        return a.value < b.value
     end)
     return out
 end
@@ -295,10 +324,10 @@ local function bestLoot()
                 end
                 quality = quality or 0
                 local must = isQuest or classID == QUEST_CLASS or quality >= 2 or bind == BIND_ON_PICKUP
-                local value = (price or 0) * (qty or 1)
+                local value = worth(link, price) * (qty or 1)
                 local rank = (must and 1e12 or 0) + quality * 1e9 + value
                 if not bestRank or rank > bestRank then
-                    best = { slot = slot, link = link, must = must and true or false, value = value }
+                    best = { slot = slot, link = link, must = must and true or false, value = value, quality = quality }
                     bestRank = rank
                 end
             end
@@ -564,28 +593,26 @@ makeRoom = function()
     end
     local loot = bestLoot()
     if not loot then return end
-    local list = candidates()
-    if not loot.must then
-        -- gray / white loot: only things worth less than it are worth throwing away for it
-        local cheaper = {}
-        for _, c in ipairs(list) do
-            if c.value < loot.value then cheaper[#cheaper + 1] = c end
-        end
-        list = cheaper
+    -- What to offer: junk first, whatever it sells for: an ingredient or a potion you loot is worth
+    -- more to you than a gray item at the vendor. For gray loot only junk worth less than it.
+    -- With no such junk the whole bag is offered (junk first, then the cheapest): there is always
+    -- a choice, you decide.
+    local all = candidates()
+    local list = {}
+    local grayLoot = (loot.quality or 0) == 0 and not loot.must
+    for _, c in ipairs(all) do
+        if c.junk and (not grayLoot or c.value < loot.value) then list[#list + 1] = c end
     end
+    if #list == 0 then list = all end
     if #list == 0 then
-        note("full, nothing cheaper to offer for " .. tostring(loot.link))
+        note("full, nothing to offer for " .. tostring(loot.link))
         if panel then panel:Hide() end
         if loot.must then say(L.NO_JUNK) end
         return
     end
-    -- on its own only junk goes (the cheapest), and only for loot worth more (quest, rolled and
-    -- green+ always)
-    local junk
-    for _, c in ipairs(list) do
-        if c.junk then junk = c; break end
-    end
-    local auto = junk and not db.deleteBlocked and throws < MAX_THROWS and (loot.must or loot.value > junk.value)
+    -- on its own only junk goes (the first offered), where the game lets addons delete items
+    local junk = list[1].junk and list[1] or nil
+    local auto = junk and (not grayLoot or junk.value < loot.value) and not db.deleteBlocked and throws < MAX_THROWS
     if not auto then
         note("full, offered " .. #list .. " for " .. tostring(loot.link))
         showPanel(list, loot)
@@ -597,6 +624,59 @@ makeRoom = function()
         if result == "ok" then thrown(junk, loot); return end
         busyUntil = 0
         if GetNumLootItems() > 0 then showPanel(candidates(), loot) end
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Clams and other things you open with a right click (on by default): opened as soon as they
+-- land in the bags, while there is still room for what is inside. Never in combat, with a loot
+-- window open, or at a vendor, bank, mailbox, trade or auction house (a use there would sell,
+-- store or attach the item). Locked boxes wait for a rogue.
+---------------------------------------------------------------------------
+local npcOpen = {} -- interaction windows open right now
+local lastOpen = 0
+
+local function lockedBox(bag, slot)
+    if not (C_TooltipInfo and C_TooltipInfo.GetBagItem) then return false end
+    local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+    if not ok or type(data) ~= "table" or not data.lines then return false end
+    for _, line in ipairs(data.lines) do
+        local t = line.leftText
+        if t == LOCKED or t == "Locked" or t == "Заперто" then return true end
+    end
+    return false
+end
+
+local function openOne()
+    if not db or db.autoOpen == false or db.openBlocked then return end
+    if InCombatLockdown() or next(npcOpen) or GetNumLootItems() > 0 or GetCursorInfo() then return end
+    if UnitCastingInfo("player") or UnitChannelInfo("player") then return end
+    if GetTime() - lastOpen < 1 or freeSlots() == 0 then return end
+    local first, last = bagSlots()
+    for bag = first, last do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.hasLoot and not info.isLocked and not lockedBox(bag, slot) then
+                lastOpen = GetTime()
+                local ok, err = pcall(C_Container.UseContainerItem, bag, slot)
+                if not ok then
+                    db.openBlocked = true
+                    note("open error: " .. tostring(err))
+                    say(L.OPEN_BLOCKED)
+                end
+                return
+            end
+        end
+    end
+end
+
+local openPending = false
+local function openSoon(delay)
+    if openPending then return end
+    openPending = true
+    C_Timer.After(delay or 0.5, function()
+        openPending = false
+        openOne()
     end)
 end
 
@@ -638,7 +718,32 @@ frame:RegisterEvent("LOOT_READY")
 frame:RegisterEvent("LOOT_CLOSED")
 frame:RegisterEvent("LOOT_BIND_CONFIRM")
 frame:RegisterEvent("BAG_UPDATE_DELAYED")
-frame:SetScript("OnEvent", function(_, event, arg1)
+frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("ADDON_ACTION_BLOCKED")
+frame:RegisterEvent("ADDON_ACTION_FORBIDDEN")
+-- vendor, bank, mail, trade, auction: a bag item used there is sold, stored or attached
+local NPC_OPEN = { MERCHANT_SHOW = "merchant", BANKFRAME_OPENED = "bank", MAIL_SHOW = "mail",
+    TRADE_SHOW = "trade", AUCTION_HOUSE_SHOW = "auction", GUILDBANKFRAME_OPENED = "guildbank" }
+local NPC_CLOSE = { MERCHANT_CLOSED = "merchant", BANKFRAME_CLOSED = "bank", MAIL_CLOSED = "mail",
+    TRADE_CLOSED = "trade", AUCTION_HOUSE_CLOSED = "auction", GUILDBANKFRAME_CLOSED = "guildbank" }
+for e in pairs(NPC_OPEN) do pcall(frame.RegisterEvent, frame, e) end
+for e in pairs(NPC_CLOSE) do pcall(frame.RegisterEvent, frame, e) end
+pcall(frame.RegisterEvent, frame, "PLAYER_INTERACTION_MANAGER_FRAME_SHOW")
+pcall(frame.RegisterEvent, frame, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
+frame:SetScript("OnEvent", function(_, event, arg1, arg2)
+    if NPC_OPEN[event] then npcOpen[NPC_OPEN[event]] = true; return end
+    if NPC_CLOSE[event] then npcOpen[NPC_CLOSE[event]] = nil; openSoon(); return end
+    if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then npcOpen["i" .. tostring(arg1)] = true; return end
+    if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then npcOpen["i" .. tostring(arg1)] = nil; openSoon(); return end
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        if arg1 == "ForeverLootKey" and tostring(arg2):find("UseContainerItem", 1, true) then
+            db.openBlocked = true
+            note("open blocked: " .. tostring(arg2))
+            say(L.OPEN_BLOCKED)
+        end
+        return
+    end
+    if event == "PLAYER_REGEN_ENABLED" then openSoon(); return end
     if event == "LOOT_READY" then
         onLootReady(arg1)
         return
@@ -655,6 +760,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
             end
             makeRoomSoon(0.3)
         end
+        openSoon()
         return
     elseif event == "LOOT_BIND_CONFIRM" then
         -- bind-on-pickup loot asks "are you sure?": with auto loot on, yes
@@ -665,6 +771,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         return
     elseif event == "LOOT_CLOSED" then
         if panel then panel:Hide() end
+        openSoon()
         return
     end
     ForeverLootKeyDB = ForeverLootKeyDB or {}
@@ -678,6 +785,7 @@ frame:SetScript("OnEvent", function(_, event, arg1)
     end
     db.previous, db.applied = nil, nil
     if db.deleteBlocked == nil then db.deleteBlocked = true end -- Forever: addons can't delete items
+    db.trace = nil -- a debug log of an old build
     ns.db = db
     if ns.InitOptions then ns.InitOptions() end
     if db.disabledByUser then return end

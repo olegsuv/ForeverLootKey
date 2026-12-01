@@ -14,6 +14,8 @@ local function build()
         function(v) ns.SetIconSize(v) end)
     win:AddCheck(L.UI_MAKE_ROOM, function() return db.makeRoom end,
         function(v) db.makeRoom = v or nil end, ns.IsEnabled)
+    win:AddCheck(L.UI_AUTO_OPEN, function() return db.autoOpen ~= false end,
+        function(v) db.autoOpen = v and true or false; db.openBlocked = nil end)
     win:AddCheck(L.UI_MINIMAP, function() return not db.minimapHide end,
         function(v) db.minimapHide = not v; mini:UpdateShown() end)
     win:AddButtons({ { L.UI_WHO, ns.PrintWho } })

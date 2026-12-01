@@ -1,3 +1,11 @@
+## 1.3.3
+
+- Clams and other things you open with a right click are opened as soon as they land in the bags, while there is still room for what is inside (never in combat, with loot open, or at a vendor, bank, mailbox, trade or auction house; locked boxes wait). Settings: "Open clams and other right-click containers as soon as you loot them", on by default.
+- Bags full: junk is offered first, whatever it sells for: gray items, gear Forever Gear would sell (worse than yours or not for you) and weaker food / drink. Ingredients and other useful things only show when there is no junk at all.
+- Bags full: there is always a choice. When the first item fits and the second doesn't, or there is no junk cheaper than gray loot, the list still appears (junk first, then the cheapest).
+- Every gray stack is its own slot in the list (they are what to throw away).
+- Items are valued at their auction price when Auctionator knows one, else at the vendor price; the list shows that value.
+
 ## 1.3.2
 
 - Fixed: after a click in the bags-full list the addon could say it threw the item away while the item was still on your cursor. On Forever the game doesn't let addons delete items, so the list now always leaves the throw to you (one click on the ground), without trying first.
