@@ -29,6 +29,7 @@ end
 
 function ns.InitOptions()
     if mini then return end
+    if not win then build() end -- the page in Options > AddOns
     mini = ns.UI.MinimapButton({
         name = "ForeverLootKeyMinimapButton",
         icon = ICON,

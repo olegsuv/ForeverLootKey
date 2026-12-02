@@ -1,3 +1,7 @@
+## 1.3.4
+
+- Settings live in the game's Options > AddOns > Forever Loot; the minimap button, the addons menu and `/lootkey` open them there.
+
 ## 1.3.3
 
 - Clams and other things you open with a right click are opened as soon as they land in the bags, while there is still room for what is inside (never in combat, with loot open, or at a vendor, bank, mailbox, trade or auction house; locked boxes wait). Settings: "Open clams and other right-click containers as soon as you loot them", on by default.

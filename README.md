@@ -28,7 +28,7 @@ The addon only uses settings and APIs that the game client provides. You still p
 
 | Command | What it does |
 |---|---|
-| `/lootkey` | Open the settings window (also the minimap button and the addons menu) |
+| `/lootkey` | Open the settings in Options > AddOns (also the minimap button and the addons menu) |
 | `/lootkey help` | Show help |
 | `/lootkey who` | Show what the interact key would use right now, plus the current mode and range |
 | `/lootkey range <3-30>` | Set the interact range in yards (default 10) |
