@@ -1,3 +1,10 @@
+## 1.3.5
+
+- What loot is worth, on its icon: the loot window's rows and the group loot roll carry the same price strip as the make-room panel's slots (auction price where Auctionator knows one, else the vendor's, times the stack). The bags-full panel also says it next to the loot's name.
+- The make-room panel offers up to two rows of slots when there is more to choose from, and a slot's price is one coin (12g, 3s, 80c) so it fits.
+- Food and drink: of the best level only the biggest stack stays; a second kind of the same food (bread next to cheese) is offered as a spare, along with the weaker ones. Well Fed food always stays.
+- The panel is sized once its title is drawn: on a narrow loot window the title wraps and the slots were cut off at the bottom.
+
 ## 1.3.4
 
 - Settings live in the game's Options > AddOns > Forever Loot; the minimap button, the addons menu and `/lootkey` open them there.

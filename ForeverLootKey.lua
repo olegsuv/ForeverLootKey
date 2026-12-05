@@ -219,8 +219,8 @@ end
 -- What could go to make room, cheapest stack first: { bag, slot, link, value, junk, ... }.
 -- The value is the auction price where Auctionator knows one, else the vendor's.
 -- Junk (thrown on its own when the loot is worth it): gray items, gear Forever Gear would sell
--- (worse than yours or not for you) and food / drink weaker than the best of its kind you carry
--- (the best food, the best drink and Well Fed food stay).
+-- (worse than yours or not for you) and food / drink beyond the best stack of its kind you carry
+-- (the best food, the best drink and Well Fed food stay; a second kind of the same level is a spare).
 -- Every gray stack is a choice of its own; of the rest one of each kind, so the choice stays short.
 -- Quest items and things without a vendor price (hearthstone and such) are never offered.
 local function candidates()
@@ -265,8 +265,14 @@ local function candidates()
     for _, stacks in pairs(food) do
         local best = 0
         for _, s in ipairs(stacks) do best = math.max(best, s.ilvl) end
+        -- of the best level the biggest stack stays; a second kind of the same food (bread next
+        -- to cheese) and the weaker ones are spares. Well Fed food always stays
+        local keep
         for _, s in ipairs(stacks) do
-            if s.ilvl < best and not wellFed(s.bag, s.slot) then s.junk = true end
+            if s.ilvl == best and not wellFed(s.bag, s.slot) and (not keep or (s.count or 1) > (keep.count or 1)) then keep = s end
+        end
+        for _, s in ipairs(stacks) do
+            if s ~= keep and not wellFed(s.bag, s.slot) then s.junk = true end
         end
     end
     -- cheapest first (junk first at the same price)
@@ -421,23 +427,103 @@ local COIN = {
     c = "|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:1:0|t",
 }
 
--- vendor price like the game shows it, the two biggest coins (12g 40s, 3s 15c, 80c)
-local function coins(copper)
+-- vendor price like the game shows it, the biggest coins (12g 40s, 3s 15c, 80c); `n` of them
+-- (2 by default; a slot has room for one: 12g, 3s, 80c)
+local function coins(copper, n)
+    n = n or 2
     local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
     local parts = {}
     if g > 0 then parts[#parts + 1] = g .. COIN.g end
-    if s > 0 and #parts < 2 then parts[#parts + 1] = s .. COIN.s end
-    if c > 0 and #parts < 2 and g == 0 then parts[#parts + 1] = c .. COIN.c end
+    if s > 0 and #parts < n then parts[#parts + 1] = s .. COIN.s end
+    if c > 0 and #parts < n and g == 0 then parts[#parts + 1] = c .. COIN.c end
     if #parts == 0 then return "0" .. COIN.c end
     return table.concat(parts, " ")
 end
+
+---------------------------------------------------------------------------
+-- What loot is worth, on its icon: the loot window's rows and the group loot roll carry the
+-- strip the make-room panel's slots have (auction price where Auctionator knows one, else the
+-- vendor's, times the stack)
+---------------------------------------------------------------------------
+local function stripOn(button, value)
+    if not button then return end
+    if not value then
+        if button.flkPrice then button.flkPrice:Hide(); button.flkStrip:Hide() end
+        return
+    end
+    if not button.flkPrice then
+        local strip = button:CreateTexture(nil, "OVERLAY", nil, 6)
+        strip:SetColorTexture(0, 0, 0, 0.7)
+        strip:SetPoint("BOTTOMLEFT", 2, 2)
+        strip:SetPoint("BOTTOMRIGHT", -2, 2)
+        strip:SetHeight(12)
+        local text = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        text:SetPoint("BOTTOM", 0, 3)
+        text:SetTextColor(1, 1, 1)
+        button.flkStrip, button.flkPrice = strip, text
+    end
+    button.flkPrice:SetText(coins(value, 1))
+    button.flkStrip:Show(); button.flkPrice:Show()
+end
+
+local function lootValue(link, count)
+    if type(link) ~= "string" then return nil end
+    local price = select(11, C_Item.GetItemInfo(link))
+    if not price then
+        if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, link) end
+        return nil
+    end
+    local v = worth(link, price) * (count or 1)
+    return v > 0 and v or nil
+end
+
+-- a row of the loot window (Init fills it; money rows have no item link)
+local function priceLootRow(row)
+    if not (row and row.Item and row.GetSlotIndex) then return end
+    local ok, slot = pcall(row.GetSlotIndex, row)
+    if not ok or not slot then return end
+    local okLink, link = pcall(GetLootSlotLink, slot)
+    local okInfo, _, _, qty = pcall(GetLootSlotInfo, slot)
+    stripOn(row.Item, okLink and lootValue(link, okInfo and qty or 1) or nil)
+end
+
+local function priceRoll(f)
+    if not (f and f.rollID and f.IconFrame) then return end
+    local ok, link = pcall(GetLootRollItemLink, f.rollID)
+    local okInfo, _, _, count = pcall(GetLootRollItemInfo, f.rollID)
+    stripOn(f.IconFrame, ok and lootValue(link, okInfo and count or 1) or nil)
+end
+
+local priceHooks = CreateFrame("Frame")
+priceHooks:RegisterEvent("PLAYER_LOGIN")
+priceHooks:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+priceHooks:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then
+        if LootFrameElementMixin and LootFrameElementMixin.Init then
+            pcall(hooksecurefunc, LootFrameElementMixin, "Init", priceLootRow)
+        end
+        if GroupLootFrame_SetupItemDisplay then pcall(hooksecurefunc, "GroupLootFrame_SetupItemDisplay", priceRoll) end
+    else -- an item loaded late: the rows and rolls on screen once more
+        local box = LootFrame and LootFrame.ScrollBox
+        if box and box.ForEachFrame and LootFrame:IsShown() then pcall(box.ForEachFrame, box, priceLootRow) end
+        for i = 1, NUM_GROUP_LOOT_FRAMES or 4 do
+            local f = _G["GroupLootFrame" .. i]
+            if f and f:IsShown() then pcall(priceRoll, f) end
+        end
+    end
+end)
 
 local function rowWidth(n)
     return PAD * 2 + n * SLOT + (n - 1) * GAP
 end
 
+local function slotsHeight()
+    local rows = panel.rowsUsed or 1
+    return rows * SLOT + (rows - 1) * GAP
+end
+
 local function layout()
-    local h = 9 + math.ceil(panel.title:GetStringHeight()) + 3 + math.ceil(panel.sub:GetStringHeight()) + 6 + SLOT
+    local h = 9 + math.ceil(panel.title:GetStringHeight()) + 3 + math.ceil(panel.sub:GetStringHeight()) + 6 + slotsHeight()
     if panel.hint:IsShown() then h = h + 6 + math.ceil(panel.hint:GetStringHeight()) end
     panel:SetHeight(h + PAD)
 end
@@ -468,10 +554,9 @@ local function onSlotClick(b)
     end)
 end
 
-local function createSlot(i)
+local function createSlot()
     local b = CreateFrame("Button", nil, panel)
     b:SetSize(SLOT, SLOT)
-    b:SetPoint("TOPLEFT", panel.sub, "BOTTOMLEFT", (i - 1) * (SLOT + GAP), -6)
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetAllPoints()
     b.border = b:CreateTexture(nil, "OVERLAY")
@@ -518,7 +603,6 @@ local function createPanel()
     p.sub:SetPoint("RIGHT", -PAD, 0)
     p.sub:SetJustifyH("LEFT")
     p.hint = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    p.hint:SetPoint("TOPLEFT", p.sub, "BOTTOMLEFT", 0, -(6 + SLOT + 6))
     p.hint:SetPoint("RIGHT", -PAD, 0)
     p.hint:SetJustifyH("LEFT")
     p.hint:Hide()
@@ -541,29 +625,41 @@ end
 local function showPanel(list, loot)
     panel = panel or createPanel()
     panel.loot = loot
-    -- as many slots as fit under the loot window (4 or 5), the panel as wide as the window
-    local rows, width = MAX_ROWS, rowWidth(MAX_ROWS)
+    -- as many slots across as fit under the loot window (4 or 5), the panel as wide as the
+    -- window; a second row when there is more to choose from
+    local cols, width = MAX_ROWS, rowWidth(MAX_ROWS)
     local lootShown = LootFrame and LootFrame:IsShown()
     if lootShown then
         local w = LootFrame:GetWidth() or 0
-        while rows > MIN_ROWS and rowWidth(rows) > w do rows = rows - 1 end
-        width = math.max(rowWidth(rows), w)
+        while cols > MIN_ROWS and rowWidth(cols) > w do cols = cols - 1 end
+        width = math.max(rowWidth(cols), w)
     end
     panel:SetWidth(width)
-    panel.sub:SetText(L.THROW_FOR:format(loot.link or "?"))
-    for i = 1, MAX_ROWS do
-        local c = i <= rows and list[i] or nil
+    local shown = math.min(#list, 2 * cols)
+    panel.rowsUsed = math.max(1, math.ceil(shown / cols))
+    panel.hint:ClearAllPoints()
+    panel.hint:SetPoint("TOPLEFT", panel.sub, "BOTTOMLEFT", 0, -(6 + slotsHeight() + 6))
+    panel.hint:SetPoint("RIGHT", -PAD, 0)
+    -- the loot and what it is worth (auction price where Auctionator knows one, else the vendor's)
+    local what = loot.link or "?"
+    if (loot.value or 0) > 0 then what = what .. " " .. coins(loot.value) end
+    panel.sub:SetText(L.THROW_FOR:format(what))
+    for i = 1, 2 * MAX_ROWS do
+        local c = i <= shown and list[i] or nil
         local b = panel.slots[i]
-        if c and not b then b = createSlot(i); panel.slots[i] = b end
+        if c and not b then b = createSlot(); panel.slots[i] = b end
         if b then
             b.item = c
             if c then
+                local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+                b:ClearAllPoints()
+                b:SetPoint("TOPLEFT", panel.sub, "BOTTOMLEFT", col * (SLOT + GAP), -6 - row * (SLOT + GAP))
                 b.icon:SetTexture(c.icon or 134400)
                 local cr, cg, cb = 1, 1, 1
                 if c.quality and C_Item.GetItemQualityColor then cr, cg, cb = C_Item.GetItemQualityColor(c.quality) end
                 b.border:SetVertexColor(cr, cg, cb)
                 b.count:SetText((c.count or 1) > 1 and c.count or "")
-                b.price:SetText(coins(c.value))
+                b.price:SetText(coins(c.value, 1))
                 b:Show()
             else
                 b:Hide()
@@ -583,6 +679,8 @@ local function showPanel(list, loot)
         panel:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
     end
     panel:Show()
+    -- the title wraps on a narrow panel and its height is only known once drawn: size again
+    C_Timer.After(0, layout)
 end
 
 makeRoom = function()
