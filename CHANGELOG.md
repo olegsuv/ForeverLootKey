@@ -1,3 +1,8 @@
+## 1.3.6
+
+- The make-room panel offers things without a vendor price when Auctionator knows their auction price (a Waylaid Crate, for one); only what has neither (hearthstone, keys) stays out of it.
+- The panel's slots go by price alone, cheapest first; they went gray, then gear, then food, then the rest, which read as unsorted.
+
 ## 1.3.5
 
 - What loot is worth, on its icon: the loot window's rows and the group loot roll carry the same price strip as the make-room panel's slots (auction price where Auctionator knows one, else the vendor's, times the stack). The bags-full panel also says it next to the loot's name.

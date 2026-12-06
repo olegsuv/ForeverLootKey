@@ -217,12 +217,13 @@ local function wellFed(bag, slot)
 end
 
 -- What could go to make room, cheapest stack first: { bag, slot, link, value, junk, ... }.
--- The value is the auction price where Auctionator knows one, else the vendor's.
+-- The value is the auction price where Auctionator knows one, else the vendor's; what has
+-- neither (hearthstone, keys) is never offered, so a Waylaid Crate with an auction price is.
 -- Junk (thrown on its own when the loot is worth it): gray items, gear Forever Gear would sell
 -- (worse than yours or not for you) and food / drink beyond the best stack of its kind you carry
 -- (the best food, the best drink and Well Fed food stay; a second kind of the same level is a spare).
 -- Every gray stack is a choice of its own; of the rest one of each kind, so the choice stays short.
--- Quest items and things without a vendor price (hearthstone and such) are never offered.
+-- Quest items are never offered.
 local function candidates()
     local list = {}
     local food = {} -- [item spell name: Food / Drink] = { stacks }
@@ -238,10 +239,11 @@ local function candidates()
                     local _, _, _, _, _, cls, sub = C_Item.GetItemInfoInstant(info.itemID)
                     classID, subID = classID or cls, subID or sub
                 end
-                if classID ~= QUEST_CLASS and price and price > 0 then
+                local each = worth(info.hyperlink, price)
+                if classID ~= QUEST_CLASS and each > 0 then
                     local c = { bag = bag, slot = slot, link = info.hyperlink, ilvl = ilvl, itemID = info.itemID,
                                 icon = info.iconFileID, count = info.stackCount, quality = info.quality,
-                                value = worth(info.hyperlink, price) * (info.stackCount or 1) }
+                                value = each * (info.stackCount or 1) }
                     list[#list + 1] = c
                     c.kind = tostring(classID) .. ":" .. tostring(subID)
                     if info.quality == 0 then
@@ -291,18 +293,12 @@ local function candidates()
             pick[c.kind] = c
         end
     end
+    -- cheapest first, whatever it is (junk before the rest at the same price)
     local out = {}
     for _, kind in ipairs(order) do out[#out + 1] = pick[kind] end
-    -- gray first, then gear you won't wear, then weaker food / drink, then the rest; cheapest
-    -- first within each
-    local function group(x)
-        if x.quality == 0 then return 0 end
-        if x.gear then return 1 end
-        return x.junk and 2 or 3
-    end
     table.sort(out, function(a, b)
-        if group(a) ~= group(b) then return group(a) < group(b) end
-        return a.value < b.value
+        if a.value ~= b.value then return a.value < b.value end
+        return a.junk == true and b.junk ~= true
     end)
     return out
 end
