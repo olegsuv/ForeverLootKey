@@ -687,26 +687,22 @@ makeRoom = function()
     end
     local loot = bestLoot()
     if not loot then return end
-    -- What to offer: junk first, whatever it sells for: an ingredient or a potion you loot is worth
-    -- more to you than a gray item at the vendor. For gray loot only junk worth less than it.
-    -- With no such junk the whole bag is offered (junk first, then the cheapest): there is always
-    -- a choice, you decide.
-    local all = candidates()
-    local list = {}
-    local grayLoot = (loot.quality or 0) == 0 and not loot.must
-    for _, c in ipairs(all) do
-        if c.junk and (not grayLoot or c.value < loot.value) then list[#list + 1] = c end
-    end
-    if #list == 0 then list = all end
+    -- The panel offers the whole bag, cheapest first: a crate worth 42c goes before gray junk
+    -- worth silver. On its own only junk goes (the cheapest, for gray loot only junk worth less
+    -- than it), where the game lets addons delete items.
+    local list = candidates()
     if #list == 0 then
         note("full, nothing to offer for " .. tostring(loot.link))
         if panel then panel:Hide() end
         if loot.must then say(L.NO_JUNK) end
         return
     end
-    -- on its own only junk goes (the first offered), where the game lets addons delete items
-    local junk = list[1].junk and list[1] or nil
-    local auto = junk and (not grayLoot or junk.value < loot.value) and not db.deleteBlocked and throws < MAX_THROWS
+    local grayLoot = (loot.quality or 0) == 0 and not loot.must
+    local junk
+    for _, c in ipairs(list) do
+        if c.junk and (not grayLoot or c.value < loot.value) then junk = c; break end
+    end
+    local auto = junk and not db.deleteBlocked and throws < MAX_THROWS
     if not auto then
         note("full, offered " .. #list .. " for " .. tostring(loot.link))
         showPanel(list, loot)

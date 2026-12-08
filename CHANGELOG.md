@@ -1,3 +1,7 @@
+## 1.3.7
+
+- The make-room panel always offers the whole bag by price, cheapest first. With junk in the bags it offered only the junk, so a Waylaid Crate worth 42c stayed out while gray items worth silver were offered. Only junk is ever thrown on its own.
+
 ## 1.3.6
 
 - The make-room panel offers things without a vendor price when Auctionator knows their auction price (a Waylaid Crate, for one); only what has neither (hearthstone, keys) stays out of it.
