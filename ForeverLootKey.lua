@@ -92,7 +92,7 @@ local function describeInteractTarget()
 end
 
 local function printHelp()
-    for i, line in ipairs(L.HELP) do
+    for _, line in ipairs(L.HELP) do
         if line:find("range <") then line = line:format(MIN_RANGE, MAX_RANGE, DEFAULT_RANGE) end
         if line:find("icon <") then line = line:format(MIN_ICON, MAX_ICON, DEFAULT_ICON) end
         print("  " .. line)
