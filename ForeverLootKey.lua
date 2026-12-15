@@ -178,12 +178,18 @@ local function bagSlots()
     return 0, NUM_BAG_SLOTS or 4
 end
 
+-- a bag any item fits in: not a quiver, ammo pouch, soul bag or profession bag
+local function generalBag(bag)
+    local _, family = C_Container.GetContainerNumFreeSlots(bag)
+    return family == nil or family == 0
+end
+
 local function freeSlots()
     local n = 0
     local first, last = bagSlots()
     for bag = first, last do
-        local free, family = C_Container.GetContainerNumFreeSlots(bag)
-        if free and (family == nil or family == 0) then n = n + free end -- not quivers / soul bags
+        local free = C_Container.GetContainerNumFreeSlots(bag)
+        if free and generalBag(bag) then n = n + free end
     end
     return n
 end
@@ -223,13 +229,14 @@ end
 -- (worse than yours or not for you) and food / drink beyond the best stack of its kind you carry
 -- (the best food, the best drink and Well Fed food stay; a second kind of the same level is a spare).
 -- Every gray stack is a choice of its own; of the rest one of each kind, so the choice stays short.
--- Quest items are never offered.
+-- Quest items are never offered, nor what sits in a special bag (arrows in a quiver): emptying
+-- one of its slots makes no room for the loot.
 local function candidates()
     local list = {}
     local food = {} -- [item spell name: Food / Drink] = { stacks }
     local first, last = bagSlots()
     for bag = first, last do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+        for slot = 1, generalBag(bag) and C_Container.GetContainerNumSlots(bag) or 0 do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info and info.itemID and not info.isLocked then
                 local _, _, _, ilvl, _, _, _, _, _, _, price, classID, subID = C_Item.GetItemInfo(info.itemID)

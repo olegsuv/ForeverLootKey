@@ -1,3 +1,7 @@
+## 1.3.8
+
+- The make-room panel no longer offers what sits in a quiver, ammo pouch, soul bag or profession bag, such as a stack of arrows. Emptying a slot there doesn't make room for the loot.
+
 ## 1.3.7
 
 - The make-room panel always offers the whole bag by price, cheapest first. With junk in the bags it offered only the junk, so a Waylaid Crate worth 42c stayed out while gray items worth silver were offered. Only junk is ever thrown on its own.
